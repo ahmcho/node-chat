@@ -1,5 +1,7 @@
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const socketio = require('socket.io');
 const Filter = require('bad-words');
@@ -11,8 +13,31 @@ const io = socketio(server);
 
 const port = process.env.PORT || 3000;
 const publicDirectoryPath = path.join(__dirname, '../public');
+const uploadsDirectoryPath = path.join(publicDirectoryPath, 'uploads');
+const imageExtensions = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/gif': '.gif',
+    'image/webp': '.webp'
+};
+const uploadedImagePattern = /^\/uploads\/[a-f0-9]{32}\.(png|jpg|gif|webp)$/;
 
 app.use(express.static(publicDirectoryPath));
+
+app.post('/upload', express.raw({ type: 'image/*', limit: '5mb' }), (req, res) => {
+    const extension = imageExtensions[req.headers['content-type']];
+    if (!extension || !Buffer.isBuffer(req.body)) {
+        return res.status(400).send({ error: 'Only PNG, JPEG, GIF and WebP images are allowed' });
+    }
+    const name = crypto.randomBytes(16).toString('hex') + extension;
+    fs.mkdir(uploadsDirectoryPath, { recursive: true }, (error) => {
+        if (error) return res.status(500).send({ error: 'Upload failed' });
+        fs.writeFile(path.join(uploadsDirectoryPath, name), req.body, (error) => {
+            if (error) return res.status(500).send({ error: 'Upload failed' });
+            res.send({ url: `/uploads/${name}` });
+        });
+    });
+});
 
 io.on('connection',(socket) => {
     console.log('New WebSocket connection');
@@ -53,6 +78,9 @@ io.on('connection',(socket) => {
     });
 
     socket.on('picture', (url,callback) => {
+        if (typeof url !== 'string' || !uploadedImagePattern.test(url)) {
+            return callback('Invalid image');
+        }
         const user = getUser(socket.id);
         io.to(user.room).emit('image', generatePictureMessage(user.username, url));
         callback();

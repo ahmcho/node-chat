@@ -81,19 +81,22 @@ socket.on('roomData',({room, users}) => {
 })
 
 imageUpload.addEventListener("change", async (e) => {
-    const data = new FormData();
-    data.append('files',e.target.files[0]);
-    const options = {
+    const file = e.target.files[0];
+    if (!file) return;
+    const response = await fetch('/upload', {
         method: 'POST',
-        body: data
-    }
-    const response = await fetch('https://cors-anywhere.herokuapp.com/https://telegra.ph/upload', options);
+        headers: { 'Content-Type': file.type },
+        body: file
+    });
     const result = await response.json();
-    const url = `https://telegra.ph${result[0].src}`;
-    socket.emit('picture', url, () => {
+    if (!response.ok) {
+        return alert(result.error || 'Upload failed');
+    }
+    socket.emit('picture', result.url, (error) => {
+        if (error) return alert(error);
         console.log('Picture shared');
     });
-    console.log(url);
+    e.target.value = '';
 })
 
 
